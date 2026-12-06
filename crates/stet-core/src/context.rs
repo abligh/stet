@@ -544,6 +544,19 @@ pub struct Context {
     /// REPL and CLI have always had. Set it with [`Context::set_timeout`].
     pub deadline: Option<std::time::Instant>,
 
+    /// Most bytes a page's drawing may come to, by the estimate of
+    /// [`DisplayList::made`] over the page, every open group and discarded
+    /// marks, plus the current path's segments; past it the program stops
+    /// with `VMerror`.
+    ///
+    /// [`Self::max_local_vm`] bounds PostScript VM only. A drawing loop,
+    /// `{0 0 moveto 1 1 lineto stroke} loop`, allocates no VM but grows
+    /// the page by a mark each time round, and reached 36 GB in 34 s; a
+    /// deadline alone doesn't bound that. Checked where the deadline is,
+    /// so a page may pass it by the marks of 4096 steps. `None`, the
+    /// default, means no limit.
+    pub max_page_bytes: Option<usize>,
+
     /// Iterations remaining before the eval loop next consults the clock.
     ///
     /// `Instant::now` is far too expensive to call on every iteration of the
@@ -946,7 +959,7 @@ impl Context {
         // the read-modify-write below never happens. Decrementing
         // unconditionally instead cost about 3% on a tight arithmetic loop,
         // which is the wrong trade for a feature most callers do not enable.
-        if self.deadline.is_none() {
+        if self.deadline.is_none() && self.max_page_bytes.is_none() {
             return Ok(());
         }
         self.steps_to_deadline_check -= 1;
@@ -957,8 +970,25 @@ impl Context {
             {
                 return Err(PsError::Timeout);
             }
+            if let Some(most) = self.max_page_bytes
+                && self.page_bytes() > most
+            {
+                return Err(PsError::VMError);
+            }
         }
         Ok(())
+    }
+
+    /// The estimate [`Self::max_page_bytes`] bounds: [`DisplayList::made`]
+    /// of the page, each open group and the discarded marks, and the
+    /// current path's segments.
+    pub fn page_bytes(&self) -> usize {
+        let path = self.gstate.path.segments.len()
+            * std::mem::size_of::<stet_fonts::geometry::PathSegment>();
+        (self.group_stack.iter().map(|frame| frame.display_list.made()))
+            .fold(self.display_list.made(), usize::saturating_add)
+            .saturating_add(self.null_marks.made())
+            .saturating_add(path)
     }
 
     /// `$error /newerror`: whether a job that ended in [`PsError::Stop`]
@@ -1534,6 +1564,7 @@ impl Context {
             keep_jpeg: false,
             program_max_vm: None,
             deadline: None,
+            max_page_bytes: None,
             steps_to_deadline_check: DEADLINE_CHECK_INTERVAL,
             gstate_backups: Vec::new(),
             null_device_key,

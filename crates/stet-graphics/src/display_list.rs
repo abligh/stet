@@ -10,7 +10,7 @@ use crate::device::{
     AxialShadingParams, ClipParams, FillParams, ImageParams, MeshShadingParams, PatchShadingParams,
     PatternFillParams, RadialShadingParams, StrokeParams, TextParams, TextRunParams,
 };
-use stet_fonts::geometry::PsPath;
+use stet_fonts::geometry::{PathSegment, PsPath};
 
 /// A pre-rasterized soft mask, cached on the display-list `SoftMasked`
 /// element so the renderer can build it once at gs-time CTM and sample it
@@ -304,6 +304,9 @@ pub enum DisplayElement {
 #[derive(Clone, Debug)]
 pub struct DisplayList {
     elements: Vec<DisplayElement>,
+    /// An estimate of the bytes of every mark ever pushed here, nested
+    /// lists included, since the list was last cleared: [`Self::made`].
+    made: usize,
     /// Color space of the page-level transparency group, when one is declared.
     /// Per PDF spec §11.6.7 the page group's color space is the one in which
     /// any contained transparency compositing must be performed; renderers
@@ -316,8 +319,41 @@ impl DisplayList {
     pub fn new() -> Self {
         Self {
             elements: Vec::new(),
+            made: 0,
             page_group_color_space: GroupColorSpace::Inherited,
         }
+    }
+
+    /// An estimate of the bytes of every mark pushed here since the list
+    /// was last cleared, and of the lists nested in them, for a host
+    /// bounding what a program may draw (stet-core's
+    /// `Context::max_page_bytes`).
+    ///
+    /// It only grows: removing or splitting off elements leaves it, and
+    /// a list split off counts its elements again, so it is never below
+    /// what the list holds.
+    pub fn made(&self) -> usize {
+        self.made
+    }
+
+    /// `element`'s estimated size: its own, its path's segments, its
+    /// image's samples and its nested lists' [`Self::made`].
+    fn weight(element: &DisplayElement) -> usize {
+        let segments = |path: &PsPath| path.segments.len() * std::mem::size_of::<PathSegment>();
+        std::mem::size_of::<DisplayElement>().saturating_add(match element {
+            DisplayElement::Fill { path, .. }
+            | DisplayElement::Stroke { path, .. }
+            | DisplayElement::Clip { path, .. } => segments(path),
+            DisplayElement::Image { sample_data, .. } => sample_data.len(),
+            DisplayElement::PatternFill { params } => params.tile.made(),
+            DisplayElement::Group { elements, .. } | DisplayElement::OcgGroup { elements, .. } => {
+                elements.made()
+            }
+            DisplayElement::SoftMasked { mask, content, .. } => {
+                mask.made().saturating_add(content.made())
+            }
+            _ => 0,
+        })
     }
 
     /// Returns the page-level transparency group color space.
@@ -333,6 +369,7 @@ impl DisplayList {
 
     /// Append a drawing operation.
     pub fn push(&mut self, element: DisplayElement) {
+        self.made = self.made.saturating_add(Self::weight(&element));
         self.elements.push(element);
     }
 
@@ -344,6 +381,7 @@ impl DisplayList {
     /// Discard all recorded operations.
     pub fn clear(&mut self) {
         self.elements.clear();
+        self.made = 0;
     }
 
     /// Returns true if the display list has no elements.
@@ -380,8 +418,10 @@ impl DisplayList {
     /// Drain elements from `start..` into a new DisplayList, truncating self.
     pub fn split_off(&mut self, start: usize) -> DisplayList {
         let drained: Vec<DisplayElement> = self.elements.drain(start..).collect();
+        let made = drained.iter().map(Self::weight).fold(0, usize::saturating_add);
         DisplayList {
             elements: drained,
+            made,
             page_group_color_space: GroupColorSpace::Inherited,
         }
     }
