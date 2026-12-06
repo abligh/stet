@@ -308,6 +308,20 @@ false setglobal
         exch setglobal
     } bind def
 
+    % name .type42glyphshow -- the glyph `name` of the current font, a Type
+    % 42 font, shown as `show` shows it: through a copy of the font whose
+    % Encoding gives the name at code 0, the font put back after. A Type 42
+    % font's CharStrings give a glyph index, not a charstring, so the
+    % glyphshow operator calls this for one.
+    /.type42glyphshow {
+        currentfont dup length 1 add dict copy
+        dup /FID undef
+        dup /Encoding 256 array 0 1 255 { 1 index exch /.notdef put } for
+        dup 0 7 -1 roll put put
+        /.Type42Glyphshow exch definefont
+        currentfont exch setfont <00> show setfont
+    } bind def
+
     % cidfont wmode .cidtextfont font
     % cidfont composed with Identity-H, or Identity-V for writing mode 1: the
     % font a CMap-keyed Type 0 font's text names in the display list when

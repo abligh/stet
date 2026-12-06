@@ -1026,6 +1026,24 @@ pub fn op_glyphshow(ctx: &mut Context) -> Result<(), PsError> {
         _ => return Err(PsError::InvalidFont),
     };
 
+    // A Type 42 font's CharStrings give a glyph index, which `show` draws
+    // by: the glyph is shown through it, by `.type42glyphshow`, which
+    // takes the name from the operand stack.
+    let font_type = ctx
+        .dicts
+        .get(font_entity, &DictKey::Name(ctx.name_cache.n_font_type))
+        .and_then(|obj| obj.as_i32());
+    if font_type == Some(42) {
+        let proc = ctx
+            .dicts
+            .get(
+                ctx.systemdict,
+                &DictKey::Name(ctx.names.intern(b".type42glyphshow")),
+            )
+            .ok_or(PsError::InvalidFont)?;
+        return ctx.exec_sync(proc);
+    }
+
     ctx.o_stack.pop()?;
 
     recorded_show(ctx, |ctx| {
