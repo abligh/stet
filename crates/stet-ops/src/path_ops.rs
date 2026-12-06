@@ -364,6 +364,21 @@ fn arc_segments(
     }
 }
 
+/// `stop` made no less than `start`, by whole turns, as adding 360 until
+/// it is would make it, and at most two turns past it, by whole turns:
+/// a curve is drawn for each quarter turn, so a sweep of 1e20 degrees
+/// would never end, nor would adding 360 to -1e20, which doesn't change
+/// it. Both ends keep their angles, and two turns draw as many do.
+fn sweep_within_bounds(start: f64, stop: f64) -> f64 {
+    if stop < start {
+        start + (stop - start).rem_euclid(360.0)
+    } else if stop - start > 720.0 {
+        start + 360.0 + (stop - start).rem_euclid(360.0)
+    } else {
+        stop
+    }
+}
+
 /// Generate CCW arc segments (the `arc` operator).
 /// Uses greedy segment sizing: each segment is min(remaining, PI/2).
 /// Points are computed in user space, then transformed through CTM to device space.
@@ -379,10 +394,7 @@ fn arc_segments_arc(
     ctm: &Matrix,
 ) -> (f64, f64) {
     let start = angle1_deg;
-    let mut stop = angle2_deg;
-    while stop < start {
-        stop += 360.0;
-    }
+    let stop = sweep_within_bounds(start, angle2_deg);
     let start_rad = start.to_radians();
     let stop_rad = stop.to_radians();
 
@@ -454,10 +466,7 @@ fn arc_segments_arcn(
 ) -> (f64, f64) {
     // Swap angle1 and angle2 for arcn
     let start = angle2_deg;
-    let mut stop = angle1_deg;
-    while stop < start {
-        stop += 360.0;
-    }
+    let stop = sweep_within_bounds(start, angle1_deg);
     let start_rad = start.to_radians();
     let stop_rad = stop.to_radians();
 
