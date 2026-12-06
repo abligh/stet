@@ -337,7 +337,8 @@ impl DisplayList {
     }
 
     /// `element`'s estimated size: its own, its path's segments, its
-    /// image's samples and its nested lists' [`Self::made`].
+    /// image's samples, its text and glyphs, and its nested lists'
+    /// [`Self::made`].
     fn weight(element: &DisplayElement) -> usize {
         let segments = |path: &PsPath| path.segments.len() * std::mem::size_of::<PathSegment>();
         std::mem::size_of::<DisplayElement>().saturating_add(match element {
@@ -352,6 +353,12 @@ impl DisplayList {
             DisplayElement::SoftMasked { mask, content, .. } => {
                 mask.made().saturating_add(content.made())
             }
+            DisplayElement::Text { params } => std::mem::size_of_val(&**params)
+                .saturating_add(params.text.len())
+                .saturating_add(params.font_name.len()),
+            DisplayElement::TextRun { params } => params.text.len().saturating_add(
+                params.glyphs.len() * std::mem::size_of::<crate::device::ShownGlyph>(),
+            ),
             _ => 0,
         })
     }
