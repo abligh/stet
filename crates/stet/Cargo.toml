@@ -12,7 +12,10 @@ keywords = ["postscript", "eps", "interpreter", "rendering", "prepress"]
 categories = ["graphics", "rendering"]
 
 [features]
-default = ["render", "pdf-output"]
+default = ["render", "pdf-output", "urw-fonts"]
+# The 35 URW base fonts, 4.48 MB, built in and registered at startup.
+# Without it a font a program only names must be defined by its caller.
+urw-fonts = []
 render = ["dep:stet-render"]
 pdf-output = ["dep:stet-pdf"]
 

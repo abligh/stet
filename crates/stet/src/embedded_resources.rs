@@ -108,148 +108,184 @@ const ENTRIES: &[(&str, &[u8])] = &[
         include_bytes!("../resources/OutputDevice/viewer.ps"),
     ),
     // FontSet
+    #[cfg(feature = "urw-fonts")]
     (
         "FontSet/NimbusRoman-Regular-CFF.ps",
         include_bytes!("../resources/FontSet/NimbusRoman-Regular-CFF.ps"),
     ),
     // Fonts — Core 13 families
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusRoman-Regular.t1",
         include_bytes!("../resources/Font/NimbusRoman-Regular.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusRoman-Bold.t1",
         include_bytes!("../resources/Font/NimbusRoman-Bold.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusRoman-Italic.t1",
         include_bytes!("../resources/Font/NimbusRoman-Italic.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusRoman-BoldItalic.t1",
         include_bytes!("../resources/Font/NimbusRoman-BoldItalic.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusSans-Regular.t1",
         include_bytes!("../resources/Font/NimbusSans-Regular.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusSans-Bold.t1",
         include_bytes!("../resources/Font/NimbusSans-Bold.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusSans-Italic.t1",
         include_bytes!("../resources/Font/NimbusSans-Italic.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusSans-BoldItalic.t1",
         include_bytes!("../resources/Font/NimbusSans-BoldItalic.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusMonoPS-Regular.t1",
         include_bytes!("../resources/Font/NimbusMonoPS-Regular.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusMonoPS-Bold.t1",
         include_bytes!("../resources/Font/NimbusMonoPS-Bold.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusMonoPS-Italic.t1",
         include_bytes!("../resources/Font/NimbusMonoPS-Italic.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusMonoPS-BoldItalic.t1",
         include_bytes!("../resources/Font/NimbusMonoPS-BoldItalic.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/StandardSymbolsPS.t1",
         include_bytes!("../resources/Font/StandardSymbolsPS.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/D050000L.t1",
         include_bytes!("../resources/Font/D050000L.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusSansNarrow-Regular.t1",
         include_bytes!("../resources/Font/NimbusSansNarrow-Regular.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusSansNarrow-Bold.t1",
         include_bytes!("../resources/Font/NimbusSansNarrow-Bold.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusSansNarrow-Oblique.t1",
         include_bytes!("../resources/Font/NimbusSansNarrow-Oblique.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/NimbusSansNarrow-BoldOblique.t1",
         include_bytes!("../resources/Font/NimbusSansNarrow-BoldOblique.t1"),
     ),
     // Extended fonts
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/P052-Roman.t1",
         include_bytes!("../resources/Font/P052-Roman.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/P052-Bold.t1",
         include_bytes!("../resources/Font/P052-Bold.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/P052-Italic.t1",
         include_bytes!("../resources/Font/P052-Italic.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/P052-BoldItalic.t1",
         include_bytes!("../resources/Font/P052-BoldItalic.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/C059-Roman.t1",
         include_bytes!("../resources/Font/C059-Roman.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/C059-Bold.t1",
         include_bytes!("../resources/Font/C059-Bold.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/C059-Italic.t1",
         include_bytes!("../resources/Font/C059-Italic.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/C059-BdIta.t1",
         include_bytes!("../resources/Font/C059-BdIta.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/URWBookman-Light.t1",
         include_bytes!("../resources/Font/URWBookman-Light.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/URWBookman-Demi.t1",
         include_bytes!("../resources/Font/URWBookman-Demi.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/URWBookman-LightItalic.t1",
         include_bytes!("../resources/Font/URWBookman-LightItalic.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/URWBookman-DemiItalic.t1",
         include_bytes!("../resources/Font/URWBookman-DemiItalic.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/URWGothic-Book.t1",
         include_bytes!("../resources/Font/URWGothic-Book.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/URWGothic-Demi.t1",
         include_bytes!("../resources/Font/URWGothic-Demi.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/URWGothic-BookOblique.t1",
         include_bytes!("../resources/Font/URWGothic-BookOblique.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/URWGothic-DemiOblique.t1",
         include_bytes!("../resources/Font/URWGothic-DemiOblique.t1"),
     ),
+    #[cfg(feature = "urw-fonts")]
     (
         "Font/Z003-MediumItalic.t1",
         include_bytes!("../resources/Font/Z003-MediumItalic.t1"),
