@@ -17,7 +17,9 @@ moxcms = { version = "0.8", features = ["any_to_any"] }
 # JPEG decoding (`jpeg`). Default features off: `rayon` comes in through the
 # `parallel` feature, so a build that wants no threads gets none.
 jpeg-decoder = { version = "0.3", default-features = false }
-zune-jpeg = "0.5"
+# A prerelease too, which Cargo never matches against "0.5": Galatea
+# patches zune-jpeg to one (abligh/galatea#17774).
+zune-jpeg = ">=0.5.16-rc3, <0.6"
 zune-core = "0.5"
 hayro-ccitt = "0.4.0"
 fax = "0.2.6"
