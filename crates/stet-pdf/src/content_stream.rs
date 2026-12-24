@@ -1358,6 +1358,39 @@ fn visit_text<'a>(list: &'a DisplayList, tiles: bool, f: &mut dyn FnMut(&'a Text
     }
 }
 
+/// Drop what the writer never reads from a page it is to keep: the outline
+/// of each glyph that a stream with `Text` anywhere skips ([`stream_fonts`]),
+/// and text runs. A page of ordinary text is otherwise nearly all outlines,
+/// some 1.5 KB for each letter, held to the end of the job.
+pub fn drop_unwritten(page: &mut DisplayList) {
+    let mut has_text = false;
+    visit_text(page, false, &mut |_| has_text = true);
+    drop_unwritten_from_stream(page, has_text);
+}
+
+/// [`drop_unwritten`] for a list whose content stream `has_text` or not;
+/// a pattern's tile is a stream of its own.
+fn drop_unwritten_from_stream(list: &mut DisplayList, has_text: bool) {
+    list.retain_mut(|element| {
+        match element {
+            DisplayElement::TextRun { .. } => return false,
+            DisplayElement::Fill { params, .. } => return !(params.is_text_glyph && has_text),
+            DisplayElement::Stroke { params, .. } => return !(params.is_text_glyph && has_text),
+            DisplayElement::Group { elements, .. } | DisplayElement::OcgGroup { elements, .. } => {
+                drop_unwritten_from_stream(elements, has_text);
+            }
+            DisplayElement::SoftMasked { mask, content, .. } => {
+                drop_unwritten_from_stream(mask, has_text);
+                drop_unwritten_from_stream(content, has_text);
+            }
+            DisplayElement::PatternFill { params } => drop_unwritten(&mut params.tile),
+            _ => {}
+        }
+        true
+    });
+    list.shrink_to_fit();
+}
+
 /// The fonts a content stream's text names, and whether it has any: the
 /// text of the list and of its groups, soft masks and layers, which share
 /// its resources — not its patterns' tiles, which have their own. Every
@@ -2339,6 +2372,91 @@ pub(crate) fn fmt_num(buf: &mut Vec<u8>, v: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use stet_graphics::device::FillParams;
+    use stet_graphics::display_list::{GroupColorSpace, GroupParams};
+
+    /// Drops what the writer skips and nothing it draws: glyph outlines go
+    /// only from a stream with text somewhere in it, and a pattern's tile
+    /// is a stream of its own.
+    #[test]
+    fn test_drop_unwritten_follows_each_stream() {
+        let fill = |is_text_glyph| DisplayElement::Fill {
+            path: PsPath::default(),
+            params: FillParams {
+                is_text_glyph,
+                ..Default::default()
+            },
+        };
+        let text = || DisplayElement::Text {
+            params: Default::default(),
+        };
+        let list = |elements: Vec<DisplayElement>| {
+            let mut list = DisplayList::new();
+            elements.into_iter().for_each(|e| list.push(e));
+            list
+        };
+        let tile = |elements| DisplayElement::PatternFill {
+            params: Box::new(PatternFillParams {
+                tile: list(elements),
+                path: PsPath::default(),
+                fill_rule: FillRule::NonZeroWinding,
+                pattern_matrix: Matrix::identity(),
+                bbox: [0.0, 0.0, 9.0, 9.0],
+                xstep: 9.0,
+                ystep: 9.0,
+                paint_type: 1,
+                tiling_type: 1,
+                underlying_color: None,
+                pattern_id: 0,
+                device_space_tile: false,
+                flip_tile_y: false,
+                stroke_params: None,
+                overprint_mode: 0,
+            }),
+        };
+        let group = |elements| DisplayElement::Group {
+            elements: list(elements),
+            params: GroupParams {
+                bbox: [0.0, 0.0, 9.0, 9.0],
+                isolated: true,
+                knockout: false,
+                blend_mode: 0,
+                alpha: 1.0,
+                color_space: GroupColorSpace::Inherited,
+            },
+        };
+
+        // Text only in a group makes the whole page's outlines unwritten,
+        // but not those of a tile with no text.
+        let mut page = list(vec![
+            fill(true),
+            fill(false),
+            group(vec![text(), fill(true)]),
+            tile(vec![fill(true)]),
+            tile(vec![text(), fill(true), fill(false)]),
+        ]);
+        let made = page.made();
+        drop_unwritten(&mut page);
+        assert!(page.made() < made);
+        let [
+            DisplayElement::Fill { params, .. },
+            DisplayElement::Group { elements, .. },
+            DisplayElement::PatternFill { params: textless },
+            DisplayElement::PatternFill { params: texted },
+        ] = page.elements()
+        else {
+            panic!("{:?}", page.elements());
+        };
+        assert!(!params.is_text_glyph);
+        assert_eq!(elements.len(), 1);
+        assert_eq!(textless.tile.len(), 1);
+        assert_eq!(texted.tile.len(), 2);
+
+        // A page with no text draws its outlines as paths, so keeps them.
+        let mut page = list(vec![fill(true), tile(vec![text()])]);
+        drop_unwritten(&mut page);
+        assert_eq!(page.len(), 2);
+    }
 
     #[test]
     fn test_fmt_num() {

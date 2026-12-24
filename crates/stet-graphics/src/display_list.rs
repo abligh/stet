@@ -433,6 +433,14 @@ impl DisplayList {
         }
     }
 
+    /// Keep only the elements `keep` answers true for, which it may change,
+    /// as by a `retain_mut` of a nested list. [`Self::made`] is then what
+    /// the list holds, not all that was ever pushed.
+    pub fn retain_mut(&mut self, keep: impl FnMut(&mut DisplayElement) -> bool) {
+        self.elements.retain_mut(keep);
+        self.made = (self.elements.iter().map(Self::weight)).fold(0, usize::saturating_add);
+    }
+
     /// Consume the display list and return the elements.
     pub fn into_elements(self) -> Vec<DisplayElement> {
         self.elements

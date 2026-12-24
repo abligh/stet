@@ -388,8 +388,12 @@ impl Interpreter {
 
         self.record_end_of_job_warnings();
 
-        // Build the document once, as bytes: the device writes no file
-        let pdf_bytes = if let Some(dev) = self.ctx.device.take() {
+        // Build the document once, as bytes: the device writes no file.
+        // A job that failed gives none, and one stopped at a limit may have
+        // made very many pages, so nothing is built for it.
+        let pdf_bytes = if exec_result.is_ok()
+            && let Some(dev) = self.ctx.device.take()
+        {
             let bytes = dev
                 .as_any()
                 .downcast_ref::<stet_pdf::PdfDevice>()

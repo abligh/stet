@@ -1579,7 +1579,7 @@ impl OutputDevice for PdfDevice {
         true
     }
 
-    fn replay_and_show(&mut self, list: DisplayList, output_path: &str) -> Result<(), String> {
+    fn replay_and_show(&mut self, mut list: DisplayList, output_path: &str) -> Result<(), String> {
         // Capture output path from first page
         if self.output_path.is_none() && !self.in_memory {
             // Strip extension (.png or .pdf)
@@ -1602,6 +1602,7 @@ impl OutputDevice for PdfDevice {
             self.output_path = Some(format!("{}.pdf", base));
         }
 
+        content_stream::drop_unwritten(&mut list);
         self.pages.push(PageData {
             display_list: list,
             width_pts: self.page_size_pts.0,

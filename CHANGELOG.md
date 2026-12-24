@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **PDF output holds far less memory for text.** Each letter shown is
+  recorded both as text and as an outline, about 1.5 KB of it, and the PDF
+  writer uses only the text. The outlines were still held to the end of the
+  job: 300 pages of 4,800 letters took 3 GB. They are now dropped as each
+  page is sent. The PDF written is the same.
+- A PDF job that ends in an error no longer builds the document it then
+  discards.
+
 ## [0.12.0] — 2026-11-28
 
 ### Fixed
