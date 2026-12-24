@@ -15,6 +15,8 @@ use crate::object::NameId;
 pub struct NameTable {
     names: Vec<Vec<u8>>,
     lookup: HashMap<Vec<u8>, NameId>,
+    /// The bytes of every name's text, once.
+    text: usize,
 }
 
 impl NameTable {
@@ -22,6 +24,7 @@ impl NameTable {
         Self {
             names: Vec::new(),
             lookup: HashMap::default(),
+            text: 0,
         }
     }
 
@@ -31,9 +34,20 @@ impl NameTable {
             return id;
         }
         let id = NameId(self.names.len() as u32);
+        self.text += name.len();
         self.names.push(name.to_vec());
         self.lookup.insert(name.to_vec(), id);
         id
+    }
+
+    /// An estimate of the bytes the table holds. Names are never released,
+    /// so a program making them without end is stopped only by a host's
+    /// [`Context::max_job_bytes`](crate::context::Context::max_job_bytes).
+    pub fn held_bytes(&self) -> usize {
+        // Each name is held twice, in the list and as the lookup's key.
+        2 * self.text
+            + self.names.capacity() * std::mem::size_of::<Vec<u8>>()
+            + self.lookup.capacity() * std::mem::size_of::<(Vec<u8>, NameId)>()
     }
 
     /// Get the byte sequence for a `NameId`.

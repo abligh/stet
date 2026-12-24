@@ -41,6 +41,12 @@ impl DualDictStore {
         }
     }
 
+    /// The bytes both stores hold: [`DictStore::held_bytes`].
+    #[inline]
+    pub fn held_bytes(&self) -> usize {
+        self.global.held_bytes() + self.local.held_bytes()
+    }
+
     // --- Allocation ---
 
     /// Allocate a dictionary in local VM, stamped as if no `save` were outstanding.

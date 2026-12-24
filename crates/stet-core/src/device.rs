@@ -88,6 +88,13 @@ pub trait OutputDevice {
         false
     }
 
+    /// An estimate of the bytes of the pages the device keeps: none, for
+    /// one that writes each page as it is sent. A host bounds it with
+    /// [`Context::max_job_bytes`](crate::context::Context::max_job_bytes).
+    fn held_bytes(&self) -> usize {
+        0
+    }
+
     /// Page dimensions in device pixels.
     fn page_size(&self) -> (u32, u32);
 

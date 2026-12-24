@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Limits on a whole job**, for programs that may not end:
+  `InterpreterBuilder::max_job_bytes` stops one that would hold more than
+  that much memory, with `VMerror`, and `InterpreterBuilder::max_job_pages`
+  one that sends more pages, with `limitcheck`. `max_local_vm` counts
+  strings and arrays alone, so `{ 1000 dict pop } loop` took 2.4 GB in a
+  second. Neither is set by default. They are also fields of `Context`,
+  and an `OutputDevice` that keeps its pages reports their size with the
+  new `held_bytes`.
+
 ### Changed
 
 - **PDF output holds far less memory for text.** Each letter shown is

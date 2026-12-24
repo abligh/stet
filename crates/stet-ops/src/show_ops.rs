@@ -6355,6 +6355,9 @@ fn push_glyph_element(
     paint_type: i32,
     stroke_width_device: f64,
 ) {
+    if ctx.page_is_full() {
+        return;
+    }
     // A glyph painted with a pattern is the pattern seen through its outline.
     if paint_type != 2 && ctx.gstate.current_pattern.is_some() {
         crate::paint_ops::push_fill_element(ctx, device_path, FillRule::NonZeroWinding);

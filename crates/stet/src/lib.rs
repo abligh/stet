@@ -97,7 +97,9 @@
 //!
 //! Either limits what a document can reach, not how long it runs or how much
 //! memory it takes. For those, set [`PsContext::set_timeout`] before each
-//! job and [`PsContext::max_local_vm`], through [`Interpreter::context`].
+//! job, through [`Interpreter::context`], and build the interpreter with
+//! [`InterpreterBuilder::max_job_bytes`] and
+//! [`InterpreterBuilder::max_job_pages`].
 //! The page a PostScript file may declare is bounded already, at 14400 pt
 //! (200 inches) a side; [`InterpreterBuilder::max_page_size`] raises that
 //! for large-format artwork.
@@ -215,6 +217,8 @@ pub struct InterpreterBuilder {
     default_rendering_intent: RenderingIntent,
     file_access: FileAccess,
     max_page_size_points: f64,
+    max_job_bytes: Option<usize>,
+    max_job_pages: Option<usize>,
     default_page: (f64, f64),
     keep_jpeg: bool,
     #[cfg(feature = "render")]
@@ -240,6 +244,8 @@ impl Interpreter {
             default_rendering_intent: RenderingIntent::RelativeColorimetric,
             file_access: FileAccess::Full,
             max_page_size_points: stet_core::context::DEFAULT_MAX_PAGE_SIZE_POINTS,
+            max_job_bytes: None,
+            max_job_pages: None,
             default_page: (612.0, 792.0),
             keep_jpeg: false,
             #[cfg(feature = "render")]
@@ -666,6 +672,7 @@ impl Interpreter {
     /// allocates. Returns the save to pass to [`end_job`]; if the device
     /// cannot be installed, the job is ended here.
     fn begin_job(&mut self, dpi: f64, width_pt: f64, height_pt: f64) -> Result<u32, StetError> {
+        self.ctx.job_pages = 0;
         let save_obj = self.ctx.vm_save();
         let save_id = extract_save_id(&save_obj);
         if let Err(e) = install_device(&mut self.ctx, dpi, width_pt, height_pt) {
@@ -759,6 +766,41 @@ impl InterpreterBuilder {
             "max_page_size must be greater than zero, got {points}"
         );
         self.max_page_size_points = points;
+        self
+    }
+
+    /// Stop a job that would hold more than about `bytes` of memory while
+    /// its program runs (no limit by default), for programs that may not
+    /// be trusted to end.
+    ///
+    /// It counts what the program makes, the page being drawn and the
+    /// finished pages held for the result, by an estimate. Memory used once
+    /// the program has ended, to rasterise pages or write a PDF, is not
+    /// counted, nor are caches of glyphs and CMaps. The job fails with
+    /// `VMerror`, or ends there under
+    /// [`keep_partial_pages`](Self::keep_partial_pages). See
+    /// [`Context::max_job_bytes`], which can change the limit between jobs.
+    ///
+    /// ```
+    /// let mut interp = stet::Interpreter::builder()
+    ///     .max_job_bytes(256 << 20)
+    ///     .max_job_pages(5_000)
+    ///     .build();
+    /// let endless = interp.render_to_display_list(b"%!PS\n{ 1000 dict pop } loop", 72.0);
+    /// assert!(endless.is_err()); // VMerror
+    /// ```
+    pub fn max_job_bytes(mut self, bytes: usize) -> Self {
+        self.max_job_bytes = Some(bytes);
+        self
+    }
+
+    /// Stop a job that sends more than `pages` pages (no limit by default):
+    /// it fails with `limitcheck`, perhaps a few pages later.
+    ///
+    /// Each job counts its own pages, and the program can't set the count
+    /// back. See [`Context::max_job_pages`].
+    pub fn max_job_pages(mut self, pages: usize) -> Self {
+        self.max_job_pages = Some(pages);
         self
     }
 
@@ -874,6 +916,8 @@ impl InterpreterBuilder {
         ctx.text_extraction = self.text_extraction;
         ctx.set_default_rendering_intent(self.default_rendering_intent);
         ctx.max_page_size_points = self.max_page_size_points;
+        ctx.max_job_bytes = self.max_job_bytes;
+        ctx.max_job_pages = self.max_job_pages;
         ctx.keep_jpeg = self.keep_jpeg;
         Interpreter {
             ctx,

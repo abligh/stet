@@ -345,9 +345,24 @@ lifts it.
 stet::deny_host_access();
 ```
 
-Neither limits how long a document runs or how much memory it takes: set
-`PsContext::set_timeout` before each job, and `PsContext::max_local_vm`,
-through `interp.context()`. The page a PostScript file may declare is
+Neither limits how long a document runs or how much memory it takes. For
+those, limit the job itself:
+
+```rust
+let mut interp = stet::Interpreter::builder()
+    .safer()
+    .max_job_bytes(256 << 20) // what a job may hold: VMerror past it
+    .max_job_pages(5_000)     // what it may send: limitcheck past it
+    .build();
+interp.context().set_timeout(Some(std::time::Duration::from_secs(30))); // before each job
+```
+
+`max_job_bytes` counts, by an estimate, everything a program can make
+without end: strings, arrays, dictionaries, names, `pdfmark` records,
+patterns, forms, the page being drawn and the finished pages. It doesn't
+count stet's caches of glyphs and CMaps, or the memory used after the
+program ends to rasterise pages or write a PDF.
+Neither limit is set by default. The page a PostScript file may declare is
 bounded already, at 14400 pt (200 inches) a side; `max_page_size(points)`
 raises that for large-format artwork.
 

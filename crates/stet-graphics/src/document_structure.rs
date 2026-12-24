@@ -79,6 +79,8 @@ pub enum StructuralRecord {
 #[derive(Default, Clone, Debug)]
 pub struct DocumentStructure {
     records: Vec<StructuralRecord>,
+    /// An estimate of the bytes of `records`: [`Self::held_bytes`].
+    held: usize,
     /// Count of completed `showpage` calls so far. The interpreter's
     /// `showpage` continuation increments this. Page-scoped records
     /// (annotations, page boxes) that omit an explicit `/Page` key
@@ -91,6 +93,16 @@ pub struct DocumentStructure {
     pub current_page: u32,
 }
 
+/// Counts the bytes written to it.
+struct Length(usize);
+
+impl std::fmt::Write for Length {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.0 = self.0.saturating_add(s.len());
+        Ok(())
+    }
+}
+
 impl DocumentStructure {
     pub fn new() -> Self {
         Self::default()
@@ -98,7 +110,21 @@ impl DocumentStructure {
 
     /// Append a record; ordering is preserved.
     pub fn push(&mut self, record: StructuralRecord) {
+        // Each record's debug form is at least as long as the text it
+        // holds, whatever its kind.
+        let mut text = Length(0);
+        let _ = std::fmt::Write::write_fmt(&mut text, format_args!("{record:?}"));
+        self.held = self
+            .held
+            .saturating_add(std::mem::size_of::<StructuralRecord>())
+            .saturating_add(text.0);
         self.records.push(record);
+    }
+
+    /// An estimate of the bytes the records hold, at least what they do.
+    #[inline]
+    pub fn held_bytes(&self) -> usize {
+        self.held
     }
 
     /// Read-only view of accumulated records.
@@ -109,6 +135,7 @@ impl DocumentStructure {
     /// Take ownership of the records, leaving the buffer empty. Used by
     /// the PDF output device once at end of job.
     pub fn drain(&mut self) -> Vec<StructuralRecord> {
+        self.held = 0;
         std::mem::take(&mut self.records)
     }
 

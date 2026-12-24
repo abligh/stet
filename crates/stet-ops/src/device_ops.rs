@@ -449,6 +449,7 @@ pub fn op_copypage(ctx: &mut Context) -> Result<(), PsError> {
 /// page, then erase it.
 pub(crate) fn transmit_page_without_end_page(ctx: &mut Context) {
     ctx.showpage_count += 1;
+    ctx.job_pages = ctx.job_pages.saturating_add(1);
     lay_down_erase_fill(ctx);
     if ctx.device.is_some() {
         if ctx.output_path.is_some() {
@@ -611,6 +612,7 @@ fn finish_page(ctx: &mut Context, copypage: bool) -> Result<(), PsError> {
 /// to the device unless `--pages` leaves it out.
 fn transmit_page(ctx: &mut Context, operator: &str) -> Result<(), PsError> {
     ctx.page_count += 1;
+    ctx.job_pages = ctx.job_pages.saturating_add(1);
     let page_count = ctx.page_count;
 
     // pdfmark: track completed-page count so /ANN pdfmarks issued without an

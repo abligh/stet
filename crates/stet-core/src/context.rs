@@ -557,6 +557,34 @@ pub struct Context {
     /// default, means no limit.
     pub max_page_bytes: Option<usize>,
 
+    /// Most bytes the job may hold altogether, by the estimate of
+    /// [`Self::job_bytes`]: PostScript VM, dictionaries, names, `pdfmark`
+    /// records, the page being drawn, what patterns and forms drew, and the
+    /// finished pages kept by the device or in
+    /// [`Self::capture_display_lists`]. Past it the program stops with
+    /// `VMerror`.
+    ///
+    /// [`Self::max_page_bytes`] bounds one page, but a device that holds
+    /// every page to the end of the job, as PDF output does, held any
+    /// number just under it; and [`Self::max_local_vm`] counts strings and
+    /// arrays alone. Checked where the deadline is, and at once after a
+    /// step that adds much. `None`, the default, means no limit.
+    pub max_job_bytes: Option<usize>,
+
+    /// The pages the job has sent, those [`Self::page_filter`] left out
+    /// included. Unlike [`Self::page_count`], which starts again with a new
+    /// output device, no operator sets it back.
+    pub job_pages: usize,
+
+    /// Most pages the job may send ([`Self::job_pages`]); past it the
+    /// program stops with `limitcheck`. Checked where the deadline is, so
+    /// a job may send a few more before it stops. `None`, the default,
+    /// means no limit.
+    pub max_job_pages: Option<usize>,
+
+    /// [`Self::watched_bytes`] when the limits were last checked.
+    bytes_at_last_check: usize,
+
     /// Iterations remaining before the eval loop next consults the clock.
     ///
     /// `Instant::now` is far too expensive to call on every iteration of the
@@ -807,6 +835,10 @@ fn is_flate_stream_complete(data: &[u8]) -> bool {
 /// that the `Instant::now` cost is amortised into nothing.
 const DEADLINE_CHECK_INTERVAL: u32 = 4096;
 
+/// How much one or more steps may add before the byte limits are checked
+/// ahead of the interval ([`Context::check_deadline`]).
+const STEP_BYTES: usize = 1 << 20;
+
 /// Default value of [`Context::max_local_vm`]: 8 GiB, where that fits.
 ///
 /// See that field for why there is a default at all rather than no limit.
@@ -959,12 +991,21 @@ impl Context {
         // the read-modify-write below never happens. Decrementing
         // unconditionally instead cost about 3% on a tight arithmetic loop,
         // which is the wrong trade for a feature most callers do not enable.
-        if self.deadline.is_none() && self.max_page_bytes.is_none() {
+        let bounded = self.max_page_bytes.is_some() || self.max_job_bytes.is_some();
+        if self.deadline.is_none() && !bounded && self.max_job_pages.is_none() {
             return Ok(());
+        }
+        // One step can add megabytes — a form drawn, a pattern's tile, a
+        // dictionary copied — so 4096 of them are too many to wait for.
+        if bounded && self.watched_bytes().abs_diff(self.bytes_at_last_check) > STEP_BYTES {
+            self.steps_to_deadline_check = 1;
         }
         self.steps_to_deadline_check -= 1;
         if self.steps_to_deadline_check == 0 {
-            self.steps_to_deadline_check = DEADLINE_CHECK_INTERVAL;
+            // Past a limit, the next step checks again: an operator running a
+            // procedure may have taken this error for one of its own.
+            self.steps_to_deadline_check = 1;
+            self.bytes_at_last_check = self.watched_bytes();
             if let Some(deadline) = self.deadline
                 && std::time::Instant::now() >= deadline
             {
@@ -975,8 +1016,66 @@ impl Context {
             {
                 return Err(PsError::VMError);
             }
+            if let Some(most) = self.max_job_bytes
+                && self.job_bytes() > most
+            {
+                return Err(PsError::VMError);
+            }
+            if self.max_job_pages.is_some_and(|most| self.job_pages > most) {
+                return Err(PsError::LimitCheck);
+            }
+            self.steps_to_deadline_check = DEADLINE_CHECK_INTERVAL;
         }
         Ok(())
+    }
+
+    /// What one step can add much to, cheap enough to read at every step:
+    /// the lists being drawn into, dictionaries and `pdfmark` records.
+    #[inline]
+    fn watched_bytes(&self) -> usize {
+        (self.group_stack.last()).map_or(0, |frame| frame.display_list.made())
+            + self.display_list.made()
+            + self.dicts.held_bytes()
+            + self.doc_structure.held_bytes()
+    }
+
+    /// Whether the list being drawn into has passed a limit by itself, for
+    /// an operator that adds many marks in one step, as `show` does for a
+    /// long string: it adds no more, and the limit stops the program at the
+    /// next step.
+    pub fn page_is_full(&mut self) -> bool {
+        let most = match (self.max_page_bytes, self.max_job_bytes) {
+            (Some(page), Some(job)) => page.min(job),
+            (Some(most), None) | (None, Some(most)) => most,
+            (None, None) => return false,
+        };
+        let full = self.current_display_list().made() > most;
+        if full {
+            self.steps_to_deadline_check = 1;
+        }
+        full
+    }
+
+    /// The estimate [`Self::max_job_bytes`] bounds.
+    pub fn job_bytes(&self) -> usize {
+        let kept = self.device.as_ref().map_or(0, |device| device.held_bytes());
+        // Pages captured for the caller are kept here, not by the device, as
+        // are what each pattern and each form drew.
+        let pages = self.capture_display_lists.iter().flatten().map(|p| &p.0);
+        let patterns = self.pattern_store.iter().map(|p| &p.cached_display_list);
+        let captured = (pages.chain(patterns).chain(self.form_cache.values()))
+            .map(DisplayList::made)
+            .fold(0, usize::saturating_add);
+        [
+            captured,
+            self.vm_bytes(),
+            self.dicts.held_bytes(),
+            self.names.held_bytes(),
+            self.doc_structure.held_bytes(),
+            self.page_bytes(),
+        ]
+        .into_iter()
+        .fold(kept, usize::saturating_add)
     }
 
     /// The estimate [`Self::max_page_bytes`] bounds: [`DisplayList::made`]
@@ -1565,6 +1664,10 @@ impl Context {
             program_max_vm: None,
             deadline: None,
             max_page_bytes: None,
+            max_job_bytes: None,
+            job_pages: 0,
+            max_job_pages: None,
+            bytes_at_last_check: 0,
             steps_to_deadline_check: DEADLINE_CHECK_INTERVAL,
             gstate_backups: Vec::new(),
             null_device_key,

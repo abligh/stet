@@ -264,3 +264,52 @@ fn default_ceiling_admits_substantial_allocation() {
         "64 MB of allocation must be fine under the default ceiling"
     );
 }
+
+// === What a job may hold altogether =======================================
+//
+// `max_local_vm` counts strings and arrays, and `max_page_bytes` the page
+// being drawn. `max_job_bytes` bounds these and everything else a program
+// can make without end.
+
+/// Run `source` with 16 MiB for the whole job and a deadline that a
+/// program not stopped by the limit reaches.
+fn run_within_job_bytes(source: &str) -> (Result<(), PsError>, Context) {
+    let mut ctx = Context::new();
+    stet_ops::build_system_dict(&mut ctx);
+    stet_ops::register_pdf_authoring_ops(&mut ctx);
+    ctx.exec_sync_fn = Some(stet_engine::eval::exec_sync);
+    ctx.max_job_bytes = Some(16 << 20);
+    ctx.set_timeout(Some(Duration::from_secs(60)));
+    let ran = stet_engine::eval::parse_and_exec(&mut ctx, source.as_bytes());
+    (ran, ctx)
+}
+
+#[test]
+fn whatever_a_program_makes_without_end_stops_at_the_job_limit() {
+    for source in [
+        "{ 1000 dict pop } loop",
+        "/d 60000 dict def 0 1 59999 { d exch 0 put } for { d 1 dict copy pop } loop",
+        "/s 60000 string def { 9 dict s 0 put } loop",
+        "/i 0 def /s 20 string def { i s cvs cvn pop /i i 1 add def } loop",
+        "{ [ /Title (abc) /DOCINFO pdfmark } loop",
+        "/s 60000 string def { [ /Title s /DOCINFO pdfmark } loop",
+        "{ 0 0 1 1 rectfill } loop",
+        "{ << /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 \
+           /PaintProc { pop 1000 { 0 0 1 1 rectfill } repeat } >> matrix makepattern pop } loop",
+        "{ << /FormType 1 /BBox [0 0 9 9] /Matrix matrix \
+           /PaintProc { pop 1000 { 0 0 1 1 rectfill } repeat } >> execform erasepage } loop",
+    ] {
+        let (ran, ctx) = run_within_job_bytes(source);
+        assert!(matches!(ran, Err(PsError::VMError)), "{source}: {ran:?}");
+        // Stopped near the limit, not 4096 large steps past it.
+        assert!(ctx.job_bytes() < 40 << 20, "{source}: {}", ctx.job_bytes());
+    }
+}
+
+#[test]
+fn what_a_restore_releases_is_not_counted() {
+    let (ran, _) = run_within_job_bytes(
+        "2000 { save 100 { 60 dict dup /k 1 put pop } repeat restore } repeat",
+    );
+    assert!(ran.is_ok(), "{ran:?}");
+}

@@ -39,6 +39,8 @@ struct PageData {
 /// a single PDF file containing all pages on `finish()`.
 pub struct PdfDevice {
     pages: Vec<PageData>,
+    /// An estimate of the bytes of `pages`.
+    held: usize,
     page_w: u32,
     page_h: u32,
     /// The device space the next page's display list is drawn in, in device
@@ -78,6 +80,7 @@ impl PdfDevice {
     pub fn new(width: u32, height: u32, dpi: f64) -> Self {
         Self {
             pages: Vec::new(),
+            held: 0,
             page_w: width,
             page_h: height,
             device_size: (width as f64, height as f64),
@@ -1579,6 +1582,10 @@ impl OutputDevice for PdfDevice {
         true
     }
 
+    fn held_bytes(&self) -> usize {
+        self.held
+    }
+
     fn replay_and_show(&mut self, mut list: DisplayList, output_path: &str) -> Result<(), String> {
         // Capture output path from first page
         if self.output_path.is_none() && !self.in_memory {
@@ -1603,6 +1610,9 @@ impl OutputDevice for PdfDevice {
         }
 
         content_stream::drop_unwritten(&mut list);
+        self.held = (self.held)
+            .saturating_add(std::mem::size_of::<PageData>())
+            .saturating_add(list.made());
         self.pages.push(PageData {
             display_list: list,
             width_pts: self.page_size_pts.0,

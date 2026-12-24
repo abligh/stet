@@ -32,6 +32,29 @@ pub struct DictEntry {
     pub entries: HashMap<DictKey, PsObject>,
     pub access: u8,
     pub name: Vec<u8>,
+    /// The bytes of its string keys' text.
+    key_text: usize,
+}
+
+impl DictEntry {
+    /// An estimate of the bytes the dictionary holds: its table, with the
+    /// room it has grown to, and its string keys' text, but not what its
+    /// values refer to. Its name is short and left out.
+    fn weight(&self) -> usize {
+        std::mem::size_of::<Self>() + Self::table(&self.entries) + self.key_text
+    }
+
+    fn table(entries: &HashMap<DictKey, PsObject>) -> usize {
+        entries.capacity() * std::mem::size_of::<(DictKey, PsObject)>()
+    }
+}
+
+/// The text a key holds outside its table.
+fn key_text(key: &DictKey) -> usize {
+    match key {
+        DictKey::String(text) => text.len(),
+        _ => 0,
+    }
 }
 
 /// Storage for all PostScript dictionaries.
@@ -41,6 +64,8 @@ pub struct DictEntry {
 /// save_level tracking and future COW.
 pub struct DictStore {
     dicts: Vec<DictEntry>,
+    /// The sum of [`DictEntry::weight`] over `dicts`.
+    held: usize,
     pub entities: EntityTable,
 }
 
@@ -48,11 +73,23 @@ impl DictStore {
     pub fn new() -> Self {
         Self {
             dicts: Vec::new(),
+            held: 0,
             entities: EntityTable::new(),
         }
     }
 
-    /// Allocate a new dictionary with the given maximum length and name.
+    /// An estimate of the bytes of every dictionary in the store. A host
+    /// bounds it with [`Context::max_job_bytes`](crate::context::Context::max_job_bytes).
+    #[inline]
+    pub fn held_bytes(&self) -> usize {
+        self.held
+    }
+
+    /// Count the dictionary just pushed.
+    fn count_last(&mut self) {
+        self.held += self.dicts.last().map_or(0, DictEntry::weight);
+    }
+
     /// Number of dict slots handed out so far; the store's high-water mark.
     pub fn dict_slots(&self) -> usize {
         self.dicts.len()
@@ -64,6 +101,10 @@ impl DictStore {
     /// [`crate::entity_table::EntityTable::truncate`] for the safety argument
     /// and the `EntityId`-reuse caveat.
     pub fn truncate_to(&mut self, dicts_len: usize, entity_len: usize) {
+        let released = self.dicts.get(dicts_len..).unwrap_or_default();
+        let bytes = released.iter().map(DictEntry::weight).sum::<usize>();
+        // Not below what `entry_mut` may have left uncounted.
+        self.held = self.held.saturating_sub(bytes);
         self.dicts.truncate(dicts_len);
         self.entities.truncate(entity_len);
     }
@@ -75,7 +116,9 @@ impl DictStore {
             entries: HashMap::with_capacity_and_hasher(max_length.min(64), Default::default()),
             access: ObjFlags::ACCESS_UNLIMITED,
             name: name.to_vec(),
+            key_text: 0,
         });
+        self.count_last();
         // Entity offset = index into dicts vec
         self.entities.allocate(index, 0, 0, false, 0)
     }
@@ -95,7 +138,9 @@ impl DictStore {
             entries: HashMap::with_capacity_and_hasher(max_length.min(64), Default::default()),
             access: ObjFlags::ACCESS_UNLIMITED,
             name: name.to_vec(),
+            key_text: 0,
         });
+        self.count_last();
         self.entities
             .allocate(index, 0, save_level, global, created_after_save)
     }
@@ -136,7 +181,12 @@ impl DictStore {
     /// Insert or update a key-value pair.
     pub fn put(&mut self, entity: EntityId, key: DictKey, value: PsObject) {
         let idx = self.dict_index(entity);
-        self.dicts[idx].entries.insert(key, value);
+        let dict = &mut self.dicts[idx];
+        let (before, text) = (dict.weight(), key_text(&key));
+        if dict.entries.insert(key, value).is_none() {
+            dict.key_text += text;
+        }
+        self.held = (self.held + dict.weight()).saturating_sub(before);
     }
 
     /// Check if a key exists.
@@ -171,7 +221,13 @@ impl DictStore {
     /// Remove a key.
     pub fn remove(&mut self, entity: EntityId, key: &DictKey) {
         let idx = self.dict_index(entity);
-        self.dicts[idx].entries.remove(key);
+        let dict = &mut self.dicts[idx];
+        let before = dict.weight();
+        if dict.entries.remove(key).is_some() {
+            // Not below zero: `entry_mut` may have added the key uncounted.
+            dict.key_text = dict.key_text.saturating_sub(key_text(key));
+        }
+        self.held = (self.held + dict.weight()).saturating_sub(before);
     }
 
     /// Borrow the dict entry.
@@ -179,7 +235,8 @@ impl DictStore {
         &self.dicts[self.dict_index(entity)]
     }
 
-    /// Mutably borrow the dict entry.
+    /// Mutably borrow the dict entry. What is added to its `entries` here,
+    /// rather than with [`Self::put`], is not in [`Self::held_bytes`].
     pub fn entry_mut(&mut self, entity: EntityId) -> &mut DictEntry {
         let idx = self.dict_index(entity);
         &mut self.dicts[idx]
@@ -238,10 +295,12 @@ impl DictStore {
             entries: orig.entries.clone(),
             access: orig.access,
             name: orig.name.clone(),
+            key_text: orig.key_text,
         };
 
         let new_index = self.dicts.len() as u32;
         self.dicts.push(copy);
+        self.count_last();
 
         // Backup points to original index
         let backup_id = self.entities.allocate(
@@ -294,6 +353,38 @@ mod tests {
 
         store.remove(d, &key);
         assert!(!store.known(d, &key));
+    }
+
+    /// A key added past the count takes nothing from it when it goes.
+    #[test]
+    fn test_removing_an_uncounted_key() {
+        let mut store = DictStore::new();
+        let d = store.allocate(10, b"testdict");
+        let key = |text: &[u8]| DictKey::String(text.to_vec());
+        let empty = store.held_bytes();
+
+        let added = store.entry_mut(d);
+        added.entries.insert(key(b"uncounted"), PsObject::int(1));
+        store.remove(d, &key(b"uncounted"));
+        assert_eq!(store.held_bytes(), empty);
+
+        store.put(d, key(b"counted"), PsObject::int(2));
+        assert_eq!(store.held_bytes(), empty + 7);
+        store.remove(d, &key(b"counted"));
+        assert_eq!(store.held_bytes(), empty);
+    }
+
+    /// The count stays what the dictionaries weigh, however often keys come
+    /// and go in a table nearly full.
+    #[test]
+    fn test_keys_coming_and_going_do_not_add_up() {
+        let mut store = DictStore::new();
+        let d = store.allocate(64, b"testdict");
+        for i in 0..100_000 {
+            store.put(d, DictKey::Int(i), PsObject::int(1));
+            store.remove(d, &DictKey::Int(i - 100));
+            assert_eq!(store.held_bytes(), store.entry(d).weight());
+        }
     }
 
     #[test]
